@@ -1,0 +1,25 @@
+[package]
+name = "rsco-cli"
+version = "0.2.0"
+edition = "2021"
+license = "Apache-2.0"
+description = "Official native Rust CLI for RSCO Cloud — manage custom domains, subdomains, mailboxes, mail, calendar bookings & workplace over zero-JSON encrypted binary wire"
+repository = "https://github.com/rsco-repo/rsco-cli"
+
+[[bin]]
+name = "rsco"
+path = "src/main.rs"
+
+[dependencies]
+clap = { version = "4.5", features = ["derive"] }
+dirs = "5.0"
+getrandom = "0.2"
+hex = "0.4"
+p256 = { version = "0.13", features = ["ecdh"] }
+rand_core = { version = "0.6", features = ["getrandom"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
+rsco-proto = { git = "https://github.com/rsco-repo/rsco-proto.git", branch = "main" }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+sha2 = "0.10"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "time"] }
