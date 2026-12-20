@@ -1,4 +1,6 @@
+use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use p256::ecdh::EphemeralSecret;
+use p256::ecdsa::{signature::Signer, Signature as EcdsaSig, SigningKey};
 use p256::{EncodedPoint, PublicKey};
 use rand_core::OsRng;
 use reqwest::header::{COOKIE, ORIGIN, SET_COOKIE, USER_AGENT};
@@ -16,6 +18,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 pub struct Credentials {
     pub endpoint: String,
     pub fp_hex: String,
+    #[serde(default)]
+    pub dev_priv_hex: String,
     pub sid_cookie: String,
     pub email: String,
     pub workspace_id: String,
@@ -52,6 +56,10 @@ pub fn load_creds(endpoint_override: Option<&str>) -> Credentials {
     }
     if c.fp_hex.is_empty() {
         c.fp_hex = default_fp_hex();
+    }
+    if c.dev_priv_hex.is_empty() {
+        let sk = SigningKey::random(&mut OsRng);
+        c.dev_priv_hex = hex::encode(sk.to_bytes());
     }
     c
 }
@@ -168,7 +176,17 @@ impl WireClient {
         Ok(())
     }
 
+    fn signing_key(&self) -> Result<SigningKey, String> {
+        let bytes = hex::decode(&self.creds.dev_priv_hex)
+            .map_err(|e| format!("bad device key hex: {e}"))?;
+        SigningKey::from_slice(&bytes).map_err(|e| format!("invalid P-256 key: {e}"))
+    }
+
     pub async fn call(&mut self, opcode: Opcode, payload: BinVal) -> Result<BinVal, String> {
+        let dev_sk = self.signing_key()?;
+        let dev_pub_pt = EncodedPoint::from(dev_sk.verifying_key());
+        let dev_pub_b64 = URL_SAFE_NO_PAD.encode(dev_pub_pt.as_bytes());
+
         for attempt in 0..2 {
             if self.aes_key.is_none() {
                 self.handshake().await?;
@@ -190,6 +208,9 @@ impl WireClient {
             )
             .map_err(|e| format!("encrypt failed: {e:?}"))?;
 
+            let sig: EcdsaSig = dev_sk.sign(&frame);
+            let sig_b64 = URL_SAFE_NO_PAD.encode(sig.to_bytes());
+
             let mut cookie_hdr = self.wk_cookie.clone();
             if !self.creds.sid_cookie.is_empty() {
                 if !cookie_hdr.is_empty() {
@@ -207,6 +228,8 @@ impl WireClient {
                 .header("Sec-Fetch-Mode", "cors")
                 .header("Content-Type", "application/octet-stream")
                 .header("X-F", self.fp_prefix())
+                .header("X-DP", &dev_pub_b64)
+                .header("X-D", &sig_b64)
                 .body(frame);
             if !cookie_hdr.is_empty() {
                 req = req.header(COOKIE, cookie_hdr);
