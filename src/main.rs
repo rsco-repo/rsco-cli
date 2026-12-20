@@ -178,6 +178,8 @@ enum MailCmd {
         #[arg(long)]
         body: String,
     },
+    /// Send a 1-click Sandbox verification email to an external recipient
+    VerifyRecipient { email: String },
 }
 
 #[derive(Subcommand)]
@@ -885,6 +887,26 @@ async fn run() -> Result<(), String> {
                         res.get_str("id").unwrap_or(""),
                         res.get_str("delivery_status").unwrap_or(""),
                         res.get_str("ses_message_id").unwrap_or("")
+                    );
+                    let d_err = res.get_str("delivery_error").unwrap_or("");
+                    if !d_err.is_empty() {
+                        println!("Notice: {d_err}");
+                    }
+                }
+                MailCmd::VerifyRecipient { email } => {
+                    let res = client
+                        .call(
+                            Opcode::VerifySandboxRecipient,
+                            map_val([
+                                ("workspace_id", BinVal::Str(ws_id)),
+                                ("email", BinVal::Str(email)),
+                            ]),
+                        )
+                        .await?;
+                    println!(
+                        "Recipient {} | status={}",
+                        res.get_str("email").unwrap_or(""),
+                        res.get_str("status").unwrap_or("")
                     );
                 }
             }
